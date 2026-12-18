@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dYdX Risk &amp; Funding Watch — Know your distance before liquidation</title>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#0b0e14;color:#e8ecf3;line-height:1.55}
+.wrap{max-width:980px;margin:auto;padding:24px 16px 64px}h1{font-size:2rem;margin:.2em 0}.sub{color:#9fb0c3}
+.card{background:#131926;border:1px solid #26324a;border-radius:14px;padding:18px;margin:18px 0}
+label{display:block;font-size:.9rem;color:#9fb0c3;margin:10px 0 4px}input,select{width:100%;padding:11px;border-radius:9px;border:1px solid #33415e;background:#0b0e14;color:#fff;box-sizing:border-box}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}button{background:#6966ff;color:#fff;border:0;padding:13px 20px;border-radius:10px;font-weight:700;cursor:pointer;margin-top:14px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:9px 8px;border-bottom:1px solid #26324a;text-align:left}th{color:#9fb0c3}
+.safe{color:#3ddc84}.watch{color:#ffc857}.danger{color:#ff6b6b}.big{font-size:1.5rem;font-weight:800}
+small,.muted{color:#9fb0c3}a{color:#9d9bff}.badge{display:inline-block;background:#1d2740;padding:4px 10px;border-radius:999px;font-size:.85rem}
+</style></head><body><div class="wrap">
+<span class="badge">Free • No wallet needed • Read-only</span>
+<h1>⚠️ dYdX Risk &amp; Funding Watch</h1>
+<p class="sub">Know how far you are from liquidation, and what funding will cost you — in plain English, before it surprises you. Built for dYdX perpetual markets only. No wallet connection, no account, no API key, no trading.</p>
+<p id="status" class="muted">Loading live dYdX markets…</p>
+
+<div class="card"><h2>🧮 Liquidation distance calculator</h2>
+<p class="muted">Enter a position you have, or one you are thinking about. Nothing leaves your browser.</p>
+<div class="grid">
+<div><label>Market</label><select id="market"></select></div>
+<div><label>Side</label><select id="side"><option value="long">Long (price up = profit)</option><option value="short">Short (price down = profit)</option></select></div>
+<div><label>Entry price (USD)</label><input id="entry" type="number" step="any" placeholder="e.g. 45000"></div>
+<div><label>Position size (USD)</label><input id="size" type="number" step="any" value="1000"></div>
+<div><label>Leverage (x)</label><input id="lev" type="number" step="any" value="5" min="1"></div>
+</div>
+<button onclick="calc()">Check my distance</button>
+<div id="result" style="margin-top:14px"></div>
+<p><small>Estimate only. Uses the market's published maintenance margin fraction from the dYdX Indexer. Your real liquidation price also depends on account margin, other positions, funding paid, and oracle updates. This is education, not financial advice, and alerts cannot protect you from liquidation.</small></p>
+</div>
+
+<div class="card"><h2>💸 Funding cost calculator</h2>
+<p class="muted">Funding is paid every hour on dYdX. Positive rate: longs pay shorts. Negative rate: shorts pay longs.</p>
+<div class="grid">
+<div><label>Position size (USD)</label><input id="fsize" type="number" value="1000"></div>
+<div><label>Hold for (hours)</label><input id="fhours" type="number" value="24"></div>
+</div>
+<button onclick="funding()">Estimate funding cost</button>
+<div id="fresult" style="margin-top:14px"></div>
+</div>
+
+<div class="card"><h2>📊 Live dYdX markets — funding at a glance</h2>
+<p class="muted" id="updated"></p>
+<div style="overflow-x:auto"><table><thead><tr><th>Market</th><th>Oracle price</th><th>Next funding / hour</th><th>Who pays?</th><th>Annualised</th><th>24h volume</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p><small>Source: public dYdX Indexer API (<code>indexer.dydx.trade/v4/perpetualMarkets</code>), no auth. If the API is unreachable, clearly labelled demo data is shown instead — never silently wrong numbers.</small></p>
+</div>
+
+<div class="card"><h2>🗺️ Roadmap (6 weeks)</h2>
+<ul>
+<li><b>Weeks 1–2:</b> Funding transparency dashboard — every active market, historical funding chart, holding-cost calculator.</li>
+<li><b>Weeks 3–4:</b> Liquidation-distance watchlist — saved positions in your browser, threshold alerts, published test cases.</li>
+<li><b>Weeks 5–6:</b> Hardening, docs, open-source release (MIT), user guide, final report.</li>
+</ul></div>
+
+<div class="card"><h2>About</h2>
+<p>Built by <b>Godwin Okhiku</b>, solo builder in Nigeria, maker of <a href="https://grantscope-live.vercel.app">GrantScope</a>, <a href="https://glassbox-opensource.vercel.app">Glassbox</a> and <a href="https://drop-check-godwin178.vercel.app">DropCheck</a>. This tool never holds funds, never asks for a seed phrase, and does not give financial advice.</p></div>
+</div>
+<script>
+let markets={}, demo=false;
+const demoData={"BTC-USD":{ticker:"BTC-USD",status:"ACTIVE",oraclePrice:"45000",nextFundingRate:"0.00004",maintenanceMarginFraction:"0.012",volume24H:"7000000"},
+"ETH-USD":{ticker:"ETH-USD",status:"ACTIVE",oraclePrice:"1500",nextFundingRate:"0.00003",maintenanceMarginFraction:"0.012",volume24H:"40000000"}};
+const fmt=(n,d=2)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
+async function load(){
+ try{const r=await fetch("https://indexer.dydx.trade/v4/perpetualMarkets");if(!r.ok)throw 0;const j=await r.json();markets=j.markets;}
+ catch(e){markets=demoData;demo=true;}
+ const active=Object.values(markets).filter(m=>m.status==="ACTIVE").sort((a,b)=>b.volume24H-a.volume24H);
+ document.getElementById("status").textContent=demo?"⚠️ Live API unreachable — showing labelled DEMO data.":"✅ Live data from dYdX Indexer • "+active.length+" active markets";
+ document.getElementById("updated").textContent="Last updated: "+new Date().toLocaleTimeString()+(demo?" (demo)":"");
+ const sel=document.getElementById("market");sel.innerHTML=active.map(m=>`<option value="${m.ticker}">${m.ticker}</option>`).join("");
+ if(active[0])document.getElementById("entry").value=Number(active[0].oraclePrice).toPrecision(6);
+ document.getElementById("rows").innerHTML=active.slice(0,30).map(m=>{const f=+m.nextFundingRate;
+  return `<tr><td><b>${m.ticker}</b></td><td>$${fmt(m.oraclePrice,4)}</td><td>${(f*100).toFixed(4)}%</td><td>${f>0?"Longs pay shorts":f<0?"Shorts pay longs":"—"}</td><td>${(f*24*365*100).toFixed(1)}%</td><td>$${fmt(m.volume24H,0)}</td></tr>`}).join("");
+}
+function calc(){
+ const m=markets[document.getElementById("market").value];if(!m)return;
+ const side=document.getElementById("side").value,entry=+document.getElementById("entry").value,
+ size=+document.getElementById("size").value,lev=+document.getElementById("lev").value,mmf=+m.maintenanceMarginFraction,oracle=+m.oraclePrice;
+ if(!(entry>0&&size>0&&lev>=1)){document.getElementById("result").innerHTML="Enter entry price, size and leverage.";return;}
+ const margin=size/lev, liq=side==="long"?entry*(1-1/lev+mmf):entry*(1+1/lev-mmf);
+ const dist=Math.abs(oracle-liq)/oracle*100, pnl=(side==="long"?(oracle-entry):(entry-oracle))/entry*size;
+ const band=dist>20?["safe","✅ COMFORTABLE"]:dist>8?["watch","⚠️ WATCH"]:["danger","🛑 DANGER"];
+ document.getElementById("result").innerHTML=`<div class="big ${band[0]}">${band[1]}</div>
+ <p>Estimated liquidation price: <b>$${fmt(liq,4)}</b> • Current oracle: <b>$${fmt(oracle,4)}</b><br>
+ Distance to liquidation: <b>${dist.toFixed(2)}%</b> ($${fmt(Math.abs(oracle-liq),2)} price move)<br>
+ Your margin: <b>$${fmt(margin)}</b> • Unrealised P&amp;L at oracle: <b class="${pnl>=0?'safe':'danger'}">$${fmt(pnl)}</b></p>
+ <p class="muted">${side==="long"?"If price falls to the liquidation price, the position can be closed by the protocol.":"If price rises to the liquidation price, the position can be closed by the protocol."} Lower leverage = more distance = safer.</p>`;
+}
+function funding(){
+ const m=markets[document.getElementById("market").value];if(!m)return;
+ const size=+document.getElementById("fsize").value,hours=+document.getElementById("fhours").value,f=+m.nextFundingRate;
+ const cost=size*f*hours;
+ document.getElementById("fresult").innerHTML=`<p>At the current ${m.ticker} rate of <b>${(f*100).toFixed(4)}%/hour</b>, holding <b>$${fmt(size)}</b> for <b>${hours}h</b> costs a long about <b>$${fmt(Math.abs(cost))}</b> ${f>=0?"paid to shorts":"received from shorts"} (shorts opposite). Rates change every hour — this is an estimate, not a promise.</p>`;
+}
+load();setInterval(load,60000);
+</script></body></html>
